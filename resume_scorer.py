@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Sequence
+from textwrap import wrap
 
 from groq import APIConnectionError, APIStatusError, AuthenticationError, Groq, RateLimitError
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -27,9 +28,11 @@ Return an integer score from 0 to 100. Use these anchors consistently:
 40–69: partial fit with significant gaps in required qualifications or duties.
 0–39: little documented fit for the role.
 
-List role-relevant matched skills with a short, verbatim quote from the resume
-for each. Name each skill once. List important skills requested by the job for
-which the resume provides insufficient evidence. Use empty lists where applicable.
+List up to eight role-relevant matched skills. Give each skill the integer ID
+printed beside the resume passage that best supports it. Choose an existing ID
+with direct evidence and name each skill once. List important skills requested
+by the job for which the resume provides insufficient evidence. Use empty lists
+where applicable.
 Give one plain-text sentence explaining what most influenced the score. Use only
 job-related details, and leave out any names, contact details or other identifiers.
 """
@@ -55,6 +58,22 @@ class MatchResult(BaseModel):
     explanation: str
 
 
+class EvidenceReference(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    skill: str
+    passage_id: int
+
+
+class ModelAssessment(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    score: int
+    matched_skills: list[EvidenceReference]
+    missing_skills: list[str]
+    explanation: str
+
+
 def validate_job(job_description: str, additional_skills: Sequence[str] = ()) -> None:
     if not job_description.strip() and not additional_skills:
         raise ScoringError("Enter a job description or add at least one required skill.")
@@ -72,6 +91,12 @@ def score_resume_against_job(
     if not resume_text.strip() or len(resume_text) > MAX_RESUME_CHARS:
         raise ScoringError(f"The resume needs readable text up to {MAX_RESUME_CHARS:,} characters.")
 
+    passages = [
+        passage
+        for line in resume_text.splitlines()
+        for passage in wrap(line.strip(), width=180, break_long_words=False, break_on_hyphens=False)
+    ]
+    numbered_passages = "\n".join(f"{number}: {passage}" for number, passage in enumerate(passages, 1))
     try:
         response = client.chat.completions.create(
             model=MODEL,
@@ -80,14 +105,14 @@ def score_resume_against_job(
                 {"role": "user", "content": json.dumps({
                     "job_description": job_description,
                     "additional_required_skills": list(additional_skills),
-                    "resume": resume_text,
+                    "resume_passages": numbered_passages,
                 }, ensure_ascii=False)},
             ],
             temperature=0,
             reasoning_effort="low",
             max_completion_tokens=2400,
             response_format={"type": "json_schema", "json_schema": {
-                "name": "resume_match", "strict": True, "schema": MatchResult.model_json_schema(),
+                "name": "resume_match", "strict": True, "schema": ModelAssessment.model_json_schema(),
             }},
         )
     except AuthenticationError as exc:
@@ -101,31 +126,32 @@ def score_resume_against_job(
         choice = response.choices[0]
         if choice.finish_reason != "stop":
             raise ValueError("Incomplete response")
-        result = MatchResult.model_validate_json(choice.message.content or "")
-        return _validate_result(result, resume_text)
+        assessment = ModelAssessment.model_validate_json(choice.message.content or "")
+        return _resolve_assessment(assessment, passages)
     except (IndexError, ValidationError, ValueError) as exc:
         raise ScoringError("Groq returned an incomplete or unsupported assessment. Retry this resume.") from exc
 
 
-def _validate_result(result: MatchResult, resume_text: str) -> MatchResult:
-    result.explanation = " ".join(result.explanation.split())
-    if not 0 <= result.score <= 100 or not result.explanation:
+def _resolve_assessment(assessment: ModelAssessment, passages: list[str]) -> MatchResult:
+    explanation = " ".join(assessment.explanation.split())
+    if not 0 <= assessment.score <= 100 or not explanation:
         raise ValueError("Score or explanation is invalid")
 
-    source = " ".join(resume_text.casefold().split())
     seen = set()
-    for match in result.matched_skills:
-        match.skill = " ".join(match.skill.split())
-        match.evidence = " ".join(match.evidence.split())
-        skill = match.skill.casefold()
-        if not skill or skill in seen or not match.evidence or match.evidence.casefold() not in source:
-            raise ValueError("Invalid or unsupported skill evidence")
-        seen.add(skill)
+    matched, missing = [], []
+    for match in assessment.matched_skills:
+        skill = " ".join(match.skill.split())
+        if not 1 <= match.passage_id <= len(passages):
+            raise ValueError("Evidence points to an unknown resume passage")
+        if skill and skill.casefold() not in seen:
+            matched.append(MatchedSkill(skill=skill, evidence=passages[match.passage_id - 1]))
+            seen.add(skill.casefold())
 
-    for index, missing_skill in enumerate(result.missing_skills):
-        result.missing_skills[index] = " ".join(missing_skill.split())
-        skill = result.missing_skills[index].casefold()
-        if not skill or skill in seen:
-            raise ValueError("Skill is empty, duplicated or also matched")
-        seen.add(skill)
-    return result
+    for name in assessment.missing_skills:
+        skill = " ".join(name.split())
+        if skill and skill.casefold() not in seen:
+            missing.append(skill)
+            seen.add(skill.casefold())
+
+    return MatchResult(score=assessment.score, matched_skills=matched, missing_skills=missing,
+                       explanation=explanation)

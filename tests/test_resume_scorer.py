@@ -10,7 +10,7 @@ JOB = "Maintain reliable batch data pipelines and know SQL."
 RESUME = "Owned daily ETL workflows, repaired failed runs, and backfilled data."
 ASSESSMENT = {
     "score": 73,
-    "matched_skills": [{"skill": "Batch pipeline operations", "evidence": "Owned daily ETL workflows"}],
+    "matched_skills": [{"skill": "Batch pipeline operations", "passage_id": 1}],
     "missing_skills": ["SQL"],
     "explanation": "Daily ETL operations map to the pipeline duties, with no SQL evidence.",
 }
@@ -33,7 +33,7 @@ def test_semantic_result_and_rank_score_come_from_groq():
         assert body["model"] == MODEL
         assert body["response_format"]["json_schema"]["strict"] is True
         assert json.loads(body["messages"][1]["content"]) == {
-            "job_description": JOB, "resume": RESUME, "additional_required_skills": ["Airflow"],
+            "job_description": JOB, "resume_passages": f"1: {RESUME}", "additional_required_skills": ["Airflow"],
         }
         return completion()
 
@@ -41,6 +41,7 @@ def test_semantic_result_and_rank_score_come_from_groq():
         result = score_resume_against_job(client, JOB, RESUME, ["Airflow"])
     assert result.score == 73
     assert result.matched_skills[0].skill == "Batch pipeline operations"
+    assert result.matched_skills[0].evidence == RESUME
     assert result.missing_skills == ["SQL"]
     assert result.explanation == ASSESSMENT["explanation"]
 
@@ -49,8 +50,7 @@ def test_semantic_result_and_rank_score_come_from_groq():
     {"score": 101},
     {"score": "73"},
     {"explanation": ""},
-    {"matched_skills": [{"skill": "SQL", "evidence": "Built complex queries"}]},
-    {"missing_skills": ["Batch pipeline operations"]},
+    {"matched_skills": [{"skill": "SQL", "passage_id": 2}]},
 ])
 def test_unsupported_model_output_is_unscored(invalid_fields):
     with mock_client(lambda _: completion({**ASSESSMENT, **invalid_fields})) as client:
@@ -63,3 +63,10 @@ def test_provider_failures_are_reported_instead_of_assigning_scores(status, mess
     with mock_client(lambda _: httpx.Response(status, json={"error": {"message": "test"}})) as client:
         with pytest.raises(ScoringError, match=message):
             score_resume_against_job(client, JOB, RESUME)
+
+
+def test_duplicate_labels_keep_the_supported_match_once():
+    assessment = {**ASSESSMENT, "missing_skills": ["Batch Pipeline Operations", "SQL", "sql"]}
+    with mock_client(lambda _: completion(assessment)) as client:
+        result = score_resume_against_job(client, JOB, RESUME)
+    assert result.missing_skills == ["SQL"]

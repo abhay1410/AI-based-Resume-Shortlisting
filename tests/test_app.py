@@ -29,6 +29,7 @@ def test_app_ranks_groq_scores_and_shows_candidate_explanations(monkeypatch):
         assert score.call_count == 2
 
     assert not app.exception
+    assert [field.label for field in app.text_input] == ["Additional required skills (optional)"]
     assert list(app.dataframe[0].value["Resume"]) == ["higher.txt", "lower.txt"]
     assert [panel.label for panel in app.expander] == ["1. higher.txt · 86/100", "2. lower.txt · 28/100"]
     assert any("Nightly ETL ownership" in item.value for item in app.text)

@@ -3,25 +3,33 @@ import os
 import streamlit as st
 from dotenv import load_dotenv
 from groq import Groq
+from streamlit.errors import StreamlitSecretNotFoundError
 
 from resume_parser import MAX_FILE_BYTES, ResumeReadError, extract_resume
 from resume_scorer import MODEL, ScoringError, score_resume_against_job, validate_job
+
+
+def configured_groq_key() -> str:
+    key = os.getenv("GROQ_API_KEY", "").strip()
+    if key:
+        return key
+    try:
+        return str(st.secrets.get("GROQ_API_KEY", "")).strip()
+    except StreamlitSecretNotFoundError:
+        return ""
+
 
 load_dotenv()
 st.set_page_config(page_title="Resume Shortlister", layout="wide")
 st.title("Resume Shortlister")
 st.caption(f"Semantic fit scores from Groq · {MODEL}")
 
-configured_key = os.getenv("GROQ_API_KEY", "").strip()
 with st.sidebar:
     st.header("Job details")
     job_description = st.text_area(
         "Job description", height=230, placeholder="Paste the responsibilities and qualifications."
     )
     skills_input = st.text_input("Additional required skills (optional)", placeholder="SQL, data modelling")
-    session_key = "" if configured_key else st.text_input(
-        "Groq API key", type="password", help="Used for scoring during this browser session."
-    )
 
 st.info("Groq receives the job description and extracted resume text. Use redacted or authorized resumes.")
 uploads = st.file_uploader(
@@ -33,7 +41,7 @@ if st.button("Analyze resumes", type="primary"):
     st.session_state.pop("analysis", None)
     job_description = job_description.strip()
     additional_skills = tuple(dict.fromkeys(skill.strip() for skill in skills_input.split(",") if skill.strip()))
-    api_key = configured_key or session_key.strip()
+    api_key = configured_groq_key()
     try:
         validate_job(job_description, additional_skills)
     except ScoringError as exc:
@@ -42,7 +50,7 @@ if st.button("Analyze resumes", type="primary"):
         if not uploads:
             st.warning("Upload at least one resume to score.")
         elif not api_key:
-            st.warning("Enter a Groq API key in the sidebar to score the resumes.")
+            st.error("Scoring is temporarily unavailable. The host needs to configure Groq.")
         else:
             ranked = []
             failures = []
