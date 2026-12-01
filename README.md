@@ -35,7 +35,7 @@ The benchmark uses 40 anonymized, published profiles from the Research Assistant
 
 The benchmark measures how many candidates appear in both top-10 lists, regardless of ordering within each list. It uses the same extraction and Groq scoring functions as the app. It reports model agreement only when all 40 candidates receive a valid score.
 
-The two published human shortlists agreed on **6 of their top 10**. The Groq comparison is pending a complete live run.
+Groq scored all **40 profiles** and shared **7 of the top 10** with the combined human reference. The two human annotators shared **6 of their top 10** with each other. This result covers one role and one cohort.
 
 Download the original `CareerCorpus.xlsx` from the dataset page, set `GROQ_API_KEY`, then run:
 
