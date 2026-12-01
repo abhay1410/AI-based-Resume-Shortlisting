@@ -6,6 +6,20 @@ Paste a job description and upload PDF, DOCX, or TXT resumes. [Groq GPT-OSS 120B
 
 Open a candidate's **Why** panel for matched skills with source quotes, important skills with insufficient resume evidence, and a one-sentence explanation. Candidates whose files or assessments fail appear under **Unscored resumes**. The score supports human review.
 
+## Reproduce the semantic scoring check
+
+Paste the [Data Pipeline Operations Engineer job description](examples/semantic-fit/job-description.txt) into the live app. Upload the three synthetic profiles below in one batch, leave additional required skills blank, and select **Analyze resumes**.
+
+| Synthetic profile | Dec 2 live score | Evidence |
+| --- | ---: | --- |
+| [Transferable experience](examples/semantic-fit/01-transferable-experience.txt) | 85/100 | Owned nightly ETL, fixed a broken import, and replayed missed loads. |
+| [Hands-on operator](examples/semantic-fit/02-hands-on-operator.txt) | 80/100 | Diagnosed failures, replayed batches, checked totals, and wrote the runbook. |
+| [Demo observer](examples/semantic-fit/03-demo-observer.txt) | 15/100 | Watched a teammate do the same work. The evidence panel flagged the lack of hands-on experience. |
+
+The operator and observer contain the same 39 words with identical frequencies. Swapping “I” and “My teammate” changes who did the work, and the live scores differ by 65 points. In the first run, all three scored 95. The scorer now asks the model to check who performed each cited action before it assigns a score. These are observed scores from one rerun with three synthetic inputs.
+
+The server sends the job description and numbered resume passages to Groq's `openai/gpt-oss-120b` chat completion endpoint. The app ranks by the score returned in that completion. [Groq request](https://github.com/abhay1410/AI-based-Resume-Shortlisting/blob/8cbe788acc2cda4c0b5634c19b80a74230d41e14/resume_scorer.py#L109-L128) · [Score returned to the app](https://github.com/abhay1410/AI-based-Resume-Shortlisting/blob/8cbe788acc2cda4c0b5634c19b80a74230d41e14/resume_scorer.py#L165-L166) · [Ranking](https://github.com/abhay1410/AI-based-Resume-Shortlisting/blob/8cbe788acc2cda4c0b5634c19b80a74230d41e14/main.py#L64-L72)
+
 ## Run locally
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run these commands from the repository root.
