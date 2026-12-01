@@ -1,63 +1,65 @@
-from resume_scorer import (
-    detect_resume_risk,
-    estimate_skill_strength,
-    extract_job_skills,
-    score_resume_against_job,
-    skill_is_present,
-)
+import json
+
+import httpx
+import pytest
+from groq import Groq
+
+from resume_scorer import MODEL, ScoringError, score_resume_against_job
+
+JOB = "Maintain reliable batch data pipelines and know SQL."
+RESUME = "Owned daily ETL workflows, repaired failed runs, and backfilled data."
+ASSESSMENT = {
+    "score": 73,
+    "matched_skills": [{"skill": "Batch pipeline operations", "evidence": "Owned daily ETL workflows"}],
+    "missing_skills": ["SQL"],
+    "explanation": "Daily ETL operations map to the pipeline duties, with no SQL evidence.",
+}
 
 
-def test_skill_strength_ignores_adjective_only_claims():
-    assert estimate_skill_strength("excellent in python") == 1.0
-    assert estimate_skill_strength("very good in python") == 1.0
-    assert estimate_skill_strength("pro in python") == 1.0
+def mock_client(handler):
+    return Groq(api_key="test-key", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(handler)))
 
 
-def test_resume_risk_flags_inconsistent_claims():
-    resume_text = """
-    Python expert with 8 years in ML. Built production systems in Java and AWS.
-    Skills: Python, SQL
-    """
-    risk = detect_resume_risk(resume_text)
-    assert risk["risk_score"] >= 0.3
-    assert "low_evidence" in risk["flags"] or "inflated_claims" in risk["flags"]
+def completion(payload=ASSESSMENT):
+    return httpx.Response(200, json={
+        "choices": [{"message": {"role": "assistant", "content": json.dumps(payload)}, "finish_reason": "stop"}],
+    })
 
 
-def test_job_score_matches_required_skills_and_c_skill():
-    job_skills = ["python", "sql", "aws", "c"]
-    resume_text = """
-    Built Python APIs using SQL and AWS.
-    Worked with C in embedded projects.
-    """
-    result = score_resume_against_job(job_skills, resume_text)
-    assert result["score"] > 70
-    assert set(result["matched_skills"]) >= {"python", "sql", "aws", "c"}
-    assert all(value > 0.5 for value in result["skill_strengths"].values())
+def test_semantic_result_and_rank_score_come_from_groq():
+    def handle(request):
+        body = json.loads(request.content)
+        assert request.url.path == "/openai/v1/chat/completions"
+        assert body["model"] == MODEL
+        assert body["response_format"]["json_schema"]["strict"] is True
+        assert json.loads(body["messages"][1]["content"]) == {
+            "job_description": JOB, "resume": RESUME, "additional_required_skills": ["Airflow"],
+        }
+        return completion()
+
+    with mock_client(handle) as client:
+        result = score_resume_against_job(client, JOB, RESUME, ["Airflow"])
+    assert result.score == 73
+    assert result.matched_skills[0].skill == "Batch pipeline operations"
+    assert result.missing_skills == ["SQL"]
+    assert result.explanation == ASSESSMENT["explanation"]
 
 
-def test_extract_job_skills_handles_short_skill_names():
-    extracted = extract_job_skills("Looking for C, C++, Python, AWS, Java")
-    assert "c" in extracted
-    assert "c++" in extracted
+@pytest.mark.parametrize("invalid_fields", [
+    {"score": 101},
+    {"score": "73"},
+    {"explanation": ""},
+    {"matched_skills": [{"skill": "SQL", "evidence": "Built complex queries"}]},
+    {"missing_skills": ["Batch pipeline operations"]},
+])
+def test_unsupported_model_output_is_unscored(invalid_fields):
+    with mock_client(lambda _: completion({**ASSESSMENT, **invalid_fields})) as client:
+        with pytest.raises(ScoringError, match="unsupported assessment"):
+            score_resume_against_job(client, JOB, RESUME)
 
 
-def test_skill_matching_avoids_false_sql_matches_and_keeps_present_skills():
-    resume = "Worked on a Python data pipeline and built a SQL report system for the database team."
-    assert skill_is_present(resume, "python") is True
-    assert skill_is_present(resume, "sql") is True
-    assert skill_is_present("Used a database for analytics and reporting tools", "sql") is False
-
-
-def test_weighted_score_uses_skill_project_education_and_experience_mix():
-    job_skills = ["python", "sql", "aws"]
-    resume = """
-    Education: B.Tech in Computer Science, CGPA 8.7; 10th: 91%, 12th: 88%.
-    Experience: 2 years as a Data Engineer, building Python and SQL pipelines on AWS.
-    Project: Built a real-time analytics platform using Python, SQL, and AWS for forecasting.
-    """
-    result = score_resume_against_job(job_skills, resume)
-    assert result["score"] >= 80
-    assert result["weighted_breakdown"]["skills"] > 0
-    assert result["weighted_breakdown"]["project"] > 0
-    assert result["weighted_breakdown"]["education"] >= 4
-    assert result["weighted_breakdown"]["experience"] >= 5
+@pytest.mark.parametrize(("status", "message"), [(401, "rejected"), (429, "rate limit"), (503, "unavailable")])
+def test_provider_failures_are_reported_instead_of_assigning_scores(status, message):
+    with mock_client(lambda _: httpx.Response(status, json={"error": {"message": "test"}})) as client:
+        with pytest.raises(ScoringError, match=message):
+            score_resume_against_job(client, JOB, RESUME)
