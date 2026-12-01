@@ -1,0 +1,4 @@
+Operations project
+
+The team was responsible for production batch data pipelines, failed scheduled jobs, SQL validation, and incident runbooks.
+I diagnosed the failures, replayed the missing batches, checked the totals, and wrote the runbook. My teammate watched the demo.

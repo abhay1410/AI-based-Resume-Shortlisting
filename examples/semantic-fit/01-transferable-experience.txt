@@ -1,0 +1,3 @@
+Operations project
+
+Owned nightly ETL for order feeds. Traced a broken import to a changed upstream schema and replayed two missed loads. Reconciled row counts with database queries and wrote a recovery checklist for teammates.

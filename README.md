@@ -33,9 +33,9 @@ Validated monthly revenue totals
 
 The benchmark uses 40 anonymized, published profiles from the Research Assistant category of [CareerCorpus v1](https://data.mendeley.com/datasets/wzzwn37gmd/1) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The cohort is source IDs 1–40. The job description in [benchmark.py](benchmark.py) describes an entry-level academic research assistant. The human reference ranks the same candidates by the mean of two independent, published expert annotations. Those annotations assess the broader occupational category. Candidate ID breaks ties for both rankings.
 
-The benchmark measures how many candidates appear in both top-10 lists, regardless of ordering within each list. It uses the same extraction and Groq scoring functions as the app. It reports model agreement only when all 40 candidates receive a valid score.
+The benchmark measures how many candidates appear in both top-10 lists, regardless of ordering within each list. The runner uses the app's extraction and Groq scoring functions and reports agreement only when all 40 candidates receive a valid score.
 
-Groq scored all **40 profiles** and shared **7 of the top 10** with the combined human reference. The two human annotators shared **6 of their top 10** with each other. This result covers one role and one cohort.
+On the [December 1 scoring revision](https://github.com/abhay1410/AI-based-Resume-Shortlisting/tree/160425ba858ba8bd406de16e8d82855980122961), Groq scored all **40 profiles** and shared **7 of the top 10** with the combined human reference. The two human annotators shared **6 of their top 10** with each other. This result covers one role and one cohort.
 
 Download the original `CareerCorpus.xlsx` from the dataset page, set `GROQ_API_KEY`, then run:
 

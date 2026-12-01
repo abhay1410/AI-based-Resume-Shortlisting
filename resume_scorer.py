@@ -22,19 +22,27 @@ Give more credit to concrete work and projects than to an unsupported skill list
 Ignore identity, protected characteristics, contact details, formatting and writing style.
 Do not infer qualifications, penalties for career gaps, or hiring decisions.
 
-Return an integer score from 0 to 100. Use these anchors consistently:
+Before listing a match, identify who performed the cited work. Credit work the
+candidate did and their stated contributions to collaborative work. A team's
+responsibilities alone do not establish the candidate's contribution. Treat
+actions attributed to another person, negated claims, and activities the
+candidate only observed as missing evidence of hands-on experience.
+
+List up to eight role-relevant matched skills. Give each skill the integer ID
+printed beside the resume passage that best supports it. Choose an existing ID
+that attributes the qualification to the candidate, and name each skill once.
+List important skills requested by the job for which the resume provides
+insufficient evidence. Use empty lists where applicable.
+Give one plain-text sentence explaining what most influenced the score. Use only
+job-related details, and leave out any names, contact details or other identifiers.
+
+After assessing the evidence, return an integer score from 0 to 100:
 90–100: documented evidence covers almost all requirements and core duties.
 70–89: strong fit for core duties with some gaps or limited evidence.
 40–69: partial fit with significant gaps in required qualifications or duties.
 0–39: little documented fit for the role.
-
-List up to eight role-relevant matched skills. Give each skill the integer ID
-printed beside the resume passage that best supports it. Choose an existing ID
-with direct evidence and name each skill once. List important skills requested
-by the job for which the resume provides insufficient evidence. Use empty lists
-where applicable.
-Give one plain-text sentence explaining what most influenced the score. Use only
-job-related details, and leave out any names, contact details or other identifiers.
+For a role that requires hands-on work, cap the score at 25 if the candidate
+only observed the relevant work and shows no applicable hands-on evidence.
 """
 
 
@@ -68,10 +76,10 @@ class EvidenceReference(BaseModel):
 class ModelAssessment(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    score: int
     matched_skills: list[EvidenceReference]
     missing_skills: list[str]
     explanation: str
+    score: int
 
 
 def validate_job(job_description: str, additional_skills: Sequence[str] = ()) -> None:
@@ -109,8 +117,9 @@ def score_resume_against_job(
                 }, ensure_ascii=False)},
             ],
             temperature=0,
-            reasoning_effort="low",
-            max_completion_tokens=2400,
+            reasoning_effort="medium",
+            include_reasoning=False,
+            max_completion_tokens=3000,
             response_format={"type": "json_schema", "json_schema": {
                 "name": "resume_match", "strict": True, "schema": ModelAssessment.model_json_schema(),
             }},

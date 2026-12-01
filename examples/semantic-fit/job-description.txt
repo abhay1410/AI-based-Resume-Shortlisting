@@ -1,0 +1,5 @@
+Data Pipeline Operations Engineer
+
+Maintain production batch data pipelines, diagnose failed scheduled jobs, recover missed runs, and document incident follow-up.
+
+Required: hands-on operation of scheduled batch workflows and recovery of missed runs. Preferred: SQL for data validation and runbooks for teammates.

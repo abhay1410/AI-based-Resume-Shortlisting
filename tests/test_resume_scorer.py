@@ -32,6 +32,8 @@ def test_semantic_result_and_rank_score_come_from_groq():
         assert request.url.path == "/openai/v1/chat/completions"
         assert body["model"] == MODEL
         assert body["response_format"]["json_schema"]["strict"] is True
+        assert body["reasoning_effort"] == "medium"
+        assert list(body["response_format"]["json_schema"]["schema"]["properties"])[-1] == "score"
         assert json.loads(body["messages"][1]["content"]) == {
             "job_description": JOB, "resume_passages": f"1: {RESUME}", "additional_required_skills": ["Airflow"],
         }
